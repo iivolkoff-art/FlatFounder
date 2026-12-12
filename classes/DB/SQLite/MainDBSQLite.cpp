@@ -1,21 +1,22 @@
 #include "MainDBSQLite.h"
 #include <iostream>
 
-MainDBSQLite::MainDBSQLite(std::string dbPath) : dbPath(std::move(dbPath)) {
-}
+MainDBSQLite::MainDBSQLite(std::string dbPath) : dbPath(std::move(dbPath)) {}
 
-bool MainDBSQLite::connectToDb(){
-    try{
+bool MainDBSQLite::connectToDb() {
+    std::scoped_lock lock(dbMtx);
+    try {
         sqlConnecter = std::make_unique<ConnecterDBSQLite>(std::move(dbPath));
-    }
-    catch(const std::runtime_error& error){
+    } catch (const std::runtime_error& error) {
         std::cerr << "Error: Connector error: " << error.what() << std::endl;
         return false;
     }
 
     sqlite3* db = sqlConnecter->getHandle();
 
-    sqlite3_exec(db, "PRAGMA journal_mode = DELETE;", nullptr, nullptr, nullptr);
+    // WAL быстрее и надежнее при многопоточной работе, чем DELETE
+    sqlite3_exec(db, "PRAGMA journal_mode = WAL;", nullptr, nullptr, nullptr);
+    sqlite3_exec(db, "PRAGMA synchronous = NORMAL;", nullptr, nullptr, nullptr);
     sqlite3_exec(db, "PRAGMA foreign_keys = ON;", nullptr, nullptr, nullptr);
 
     std::string create_landlords =
@@ -33,10 +34,15 @@ bool MainDBSQLite::connectToDb(){
 
     char* err_msg = nullptr;
     sqlite3_exec(db, create_landlords.c_str(), nullptr, nullptr, &err_msg);
-    sqlite3_exec(db, create_listings.c_str(), nullptr, nullptr, &err_msg);
-
     if (err_msg) {
-        std::cerr << "Error: cannot create tables: " << err_msg << std::endl;
+        std::cerr << "Error: cannot create landlords table: " << err_msg << std::endl;
+        sqlite3_free(err_msg);
+        return false;
+    }
+
+    sqlite3_exec(db, create_listings.c_str(), nullptr, nullptr, &err_msg);
+    if (err_msg) {
+        std::cerr << "Error: cannot create listings table: " << err_msg << std::endl;
         sqlite3_free(err_msg);
         return false;
     }
@@ -44,9 +50,10 @@ bool MainDBSQLite::connectToDb(){
 }
 
 bool MainDBSQLite::saveProperty(const Result& res) {
-    if(!sqlConnecter) return false;
+    std::scoped_lock lock(dbMtx);
+    if (!sqlConnecter) return false;
     sqlite3* db = sqlConnecter->getHandle();
-    sqlite3_stmt* stmt;
+    sqlite3_stmt* stmt = nullptr;
 
     if (!res.number.empty()) {
         std::string sql_landlord =
@@ -84,9 +91,10 @@ bool MainDBSQLite::saveProperty(const Result& res) {
     return (rc == SQLITE_DONE);
 }
 
-bool MainDBSQLite::clearOldHistory(int daysToKeep){
-    if(!sqlConnecter) return false;
-    sqlite3_stmt* stmt;
+bool MainDBSQLite::clearOldHistory(int daysToKeep) {
+    std::scoped_lock lock(dbMtx);
+    if (!sqlConnecter) return false;
+    sqlite3_stmt* stmt = nullptr;
     std::string sql = "DELETE FROM listings WHERE created_at < datetime('now', '-' || ? || ' days');";
 
     if (sqlite3_prepare_v2(sqlConnecter->getHandle(), sql.c_str(), -1, &stmt, nullptr) == SQLITE_OK) {
@@ -98,9 +106,10 @@ bool MainDBSQLite::clearOldHistory(int daysToKeep){
     return false;
 }
 
-bool MainDBSQLite::isUrlExists(const std::string& url){
-    if(!sqlConnecter) return false;
-    sqlite3_stmt* stmt;
+bool MainDBSQLite::isUrlExists(const std::string& url) {
+    std::scoped_lock lock(dbMtx);
+    if (!sqlConnecter) return false;
+    sqlite3_stmt* stmt = nullptr;
     std::string sql = "SELECT 1 FROM listings WHERE url = ?;";
 
     if (sqlite3_prepare_v2(sqlConnecter->getHandle(), sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
@@ -114,11 +123,11 @@ bool MainDBSQLite::isUrlExists(const std::string& url){
     return exists;
 }
 
-bool MainDBSQLite::isBan(const std::string& phone){
-    if(!sqlConnecter) return false;
-    if (phone.empty()) return false;
+bool MainDBSQLite::isBan(const std::string& phone) {
+    std::scoped_lock lock(dbMtx);
+    if (!sqlConnecter || phone.empty()) return false;
 
-    sqlite3_stmt* stmt;
+    sqlite3_stmt* stmt = nullptr;
     std::string sql = "SELECT is_ban FROM landlords WHERE phone = ?;";
 
     if (sqlite3_prepare_v2(sqlConnecter->getHandle(), sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
@@ -136,11 +145,11 @@ bool MainDBSQLite::isBan(const std::string& phone){
     return banned;
 }
 
-bool MainDBSQLite::isAgent(const std::string& phone){
-    if(!sqlConnecter) return false;
-    if (phone.empty()) return false;
+bool MainDBSQLite::isAgent(const std::string& phone) {
+    std::scoped_lock lock(dbMtx);
+    if (!sqlConnecter || phone.empty()) return false;
 
-    sqlite3_stmt* stmt;
+    sqlite3_stmt* stmt = nullptr;
     std::string sql = "SELECT is_agent FROM landlords WHERE phone = ?;";
 
     if (sqlite3_prepare_v2(sqlConnecter->getHandle(), sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
@@ -158,7 +167,8 @@ bool MainDBSQLite::isAgent(const std::string& phone){
     return agent;
 }
 
-MainDBSQLite::~MainDBSQLite(){
+MainDBSQLite::~MainDBSQLite() {
+    std::scoped_lock lock(dbMtx);
     if (sqlConnecter) {
         sqlConnecter.reset();
     }

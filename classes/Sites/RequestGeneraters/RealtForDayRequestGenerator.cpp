@@ -87,12 +87,12 @@ QUrl RealtForDayRequestGenerator::generate(const FlatFilters& filter)
     //     break;
     // }
 
-    url.setQuery(query.query(QUrl::FullyEncoded));
 
     query.addQueryItem("areaFrom", QString::number(filter.minFlatSize));
     query.addQueryItem("areaTo", QString::number(filter.maxFlatSize));
 
-    url.setQuery(query);
+    url.setQuery(query.query(QUrl::FullyEncoded));
+
     //qDebug() << url;
     return url;
 }

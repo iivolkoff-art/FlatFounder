@@ -4,6 +4,7 @@
 #include <iostream>
 #include "FounderType.h"
 #include "Settings/SettingsSingltons.h"
+#include <QCoreApplication>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -34,7 +35,8 @@ void setProcessName(const std::string& name) {
 
 
 int main(int argc, char *argv[])
-{ 
+{
+    QCoreApplication app(argc, argv);
     std::unique_ptr<FlatFounder> flatFounder = nullptr;
 
     {
@@ -62,7 +64,7 @@ int main(int argc, char *argv[])
             }
 
             if (vm.count("version")) {
-                std::cout << "0.9.13" << std::endl;
+                std::cout << "0.9.14" << std::endl;
                 return 0;
             }
         } catch (const std::exception& e) {

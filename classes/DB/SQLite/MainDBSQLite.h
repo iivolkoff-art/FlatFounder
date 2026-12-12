@@ -2,14 +2,18 @@
 #include "DB/IMainSql.h"
 #include "DB/SQLite/ConnecterDBSQLite.h"
 #include <memory>
+#include <mutex>
+#include <string>
 
 class MainDBSQLite : public IMainSql
 {
 private:
     std::string dbPath;
     std::unique_ptr<ConnecterDBSQLite> sqlConnecter;
+    mutable std::mutex dbMtx;
+
 public:
-    MainDBSQLite(std::string dbPath);
+    explicit MainDBSQLite(std::string dbPath);
 
     bool connectToDb() override;
 
@@ -20,6 +24,5 @@ public:
     bool isBan(const std::string& phone) override;
     bool isAgent(const std::string& phone) override;
 
-    ~MainDBSQLite();
+    ~MainDBSQLite() override;
 };
-

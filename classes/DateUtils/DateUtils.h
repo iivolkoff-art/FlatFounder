@@ -6,5 +6,5 @@ class DateUtils
 {
 public:
     DateUtils();
-    static std::string dateProcces(std::string date, int hoursOffset = 0);
+    static std::string dateProcces(const std::string& date, int hoursOffset = 0);
 };

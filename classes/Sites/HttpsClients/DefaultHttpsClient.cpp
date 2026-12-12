@@ -1,46 +1,57 @@
 #include "DefaultHttpsClient.h"
 #include <QEventLoop>
 #include <QNetworkReply>
-#include <QCoreApplication>
+#include <QNetworkRequest>
+#include <QTimer>
 #include <iostream>
 
-DefaultHttpsClient::DefaultHttpsClient() {
-    if (!QCoreApplication::instance()) {
-        static int argc = 1;
-        static char* argv[] = {(char*)"qt_network_client", nullptr};
-        static QCoreApplication a(argc, argv);
-    }
+QNetworkAccessManager& DefaultHttpsClient::getManagerForCurrentThread() {
+    const std::thread::id tid = std::this_thread::get_id();
+    std::scoped_lock lock(managersMtx);
 
+    auto it = managers.find(tid);
+    if (it == managers.end()) {
+        it = managers.emplace(tid, std::make_unique<QNetworkAccessManager>()).first;
+    }
+    return *(it->second);
 }
 
-
 std::string DefaultHttpsClient::getInfo(const QUrl& url) {
+    QNetworkAccessManager& manager = getManagerForCurrentThread();
 
-    QNetworkAccessManager manager;
     QNetworkRequest request(url);
     request.setRawHeader("Accept", "application/json");
     request.setHeader(QNetworkRequest::UserAgentHeader,
                       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
 
-    QNetworkReply* reply = manager.get(request);
-    if (!reply){
+    std::unique_ptr<QNetworkReply> reply(manager.get(request));
+    if (!reply) {
         std::cerr << "Error: Could not create QNetworkReply" << std::endl;
         return "";
     }
 
     QEventLoop loop;
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    QTimer timer;
+    timer.setSingleShot(true);
+
+    QObject::connect(reply.get(), &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
+
+    timer.start(10000);
     loop.exec();
 
-    std::string result;
+    if (!timer.isActive()) {
+        reply->abort();
+        std::cerr << "Error: Request timeout for " << url.toString().toStdString() << std::endl;
+        return "";
+    }
+    timer.stop();
+
     if (reply->error() == QNetworkReply::NoError) {
         QByteArray response = reply->readAll();
-        result = std::string(response.constData(), static_cast<size_t>(response.length()));
-    } else {
-        std::cerr << "Error: " + reply->errorString().toStdString() << std::endl;
-        result = "";
+        return std::string(response.constData(), static_cast<size_t>(response.length()));
     }
 
-    reply->deleteLater();
-    return result;
+    std::cerr << "Error: " << reply->errorString().toStdString() << std::endl;
+    return "";
 }

@@ -9,7 +9,7 @@
 DateUtils::DateUtils() {}
 
 
-std::string DateUtils::dateProcces(std::string date, int hourdsOffset) {
+std::string DateUtils::dateProcces(const std::string& date, int hoursOffset) {
     size_t tPos = date.find('T');
     if (tPos == std::string::npos) {
         return "no data";
@@ -30,7 +30,7 @@ std::string DateUtils::dateProcces(std::string date, int hourdsOffset) {
     }
 
     std::time_t time = std::mktime(&tm);
-    time += hourdsOffset * 3600;
+    time += hoursOffset * 3600;
 
     std::tm* new_tm = std::localtime(&time);
     std::ostringstream oss;
